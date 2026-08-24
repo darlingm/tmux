@@ -475,20 +475,13 @@ server_client_set_session(struct client *c, struct session *s)
 
 		/*
 		 * A full redraw is only needed if the client's session or
-		 * current window actually changed - not if this merely
-		 * confirmed the client is still looking at the same window
-		 * (as happens when switch-client -t targets a pane in the
-		 * already-current window, e.g. clicking a pane name in a
-		 * second #{P:} status line: the default MouseDown1Status
-		 * binding resolves that click to switch-client -t=, which
-		 * reaches here regardless of whether anything besides the
-		 * active pane changed). Redrawing unconditionally here
-		 * forced a full window redraw for what should have been
-		 * just an active-pane change, already handled narrowly by
-		 * window_set_active_pane() and window_redraw_active_switch()
-		 * before this is reached.
+		 * current window actually changed. old and s may be the same
+		 * session object, whose curw was changed before this function was
+		 * called, so compare the new window with the client's cached scene
+		 * rather than comparing old->curw with s->curw.
 		 */
-		if (old == NULL || old != s || old->curw != s->curw)
+		if (old == NULL || old != s ||
+		    !redraw_client_has_window(c, s->curw->window))
 			server_redraw_client(c);
 	}
 
