@@ -2078,6 +2078,62 @@ redraw_damage_refresh_status(struct redraw_draw_ctx *dctx,
 	wp->flags |= PANE_NEWSTATUS;
 }
 
+/* Expand damage to include any complete grid character at either edge. */
+static void
+redraw_damage_expand_span(struct redraw_span *span, u_int *xp, u_int *endp)
+{
+	struct screen		*s;
+	struct grid_cell	 gc;
+	u_int			 offset, py, first, last, base, limit, width;
+
+	switch (span->data.type) {
+	case REDRAW_SPAN_PANE:
+		s = span->data.p.wp->screen;
+		offset = span->data.p.px;
+		py = span->data.p.py;
+		break;
+	case REDRAW_SPAN_STATUS:
+		s = &span->data.st.wp->status_screen;
+		offset = span->data.st.offset;
+		py = 0;
+		break;
+	case REDRAW_SPAN_MENU:
+		s = menu_screen(span->data.m.md);
+		offset = span->data.m.px;
+		py = span->data.m.py;
+		break;
+	default:
+		return;
+	}
+
+	first = offset + (*xp - span->x);
+	last = offset + (*endp - span->x);
+	limit = offset + span->width;
+
+	/* If the left edge is padding, include its base cell. */
+	grid_view_get_cell(s->grid, first, py, &gc);
+	while ((gc.flags & GRID_FLAG_PADDING) && first > offset) {
+		first--;
+		(*xp)--;
+		grid_view_get_cell(s->grid, first, py, &gc);
+	}
+
+	/* If the right edge splits a character, include all of its padding. */
+	base = last - 1;
+	grid_view_get_cell(s->grid, base, py, &gc);
+	while ((gc.flags & GRID_FLAG_PADDING) && base > offset) {
+		base--;
+		grid_view_get_cell(s->grid, base, py, &gc);
+	}
+	width = gc.data.width;
+	if (width == 0)
+		width = 1;
+	if (width > limit - base)
+		width = limit - base;
+	if (base + width > last)
+		*endp += base + width - last;
+}
+
 /*
  * Compose exactly the cells within a damaged rectangle (already in this
  * client's own scene coordinates), rather than a whole pane. For each row
@@ -2121,6 +2177,8 @@ redraw_draw_damage_rect(struct redraw_draw_ctx *dctx, u_int x, u_int y,
 					redraw_damage_refresh_status(dctx,
 					    span->data.st.wp);
 				}
+				redraw_damage_expand_span(span, &clip_x,
+				    &clip_end);
 				redraw_draw_span(dctx, span, cy, clip_x,
 				    clip_end - clip_x);
 			}
